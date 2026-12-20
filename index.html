@@ -1,145 +1,188 @@
-import streamlit as st
-import pandas as pd
-import plotly.express as px
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MGS Yield Curve Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --blue: #1d4ed8;
+      --red: #e11d48;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    .sub { color: var(--muted); font-size: 0.95rem; margin: 0; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+    .kpi-val { font-size: 1.75rem; font-weight: 700; margin: 4px 0; }
+    .kpi-note { font-size: 0.85rem; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 1.1rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; background: #f8fafc; }
+    .footer {
+      margin-top: 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Malaysian Government Securities (MGS) Yield Curve Dashboard</h1>
+      <p class="sub">Reading the Yield Curve · Window: 1 December 2025 – 30 November 2026 · Source: Bank Negara Malaysia (BNM)</p>
+    </header>
 
-st.set_page_config(
-    page_title="MGS Yield Curve Dashboard",
-    page_icon="📊",
-    layout="wide"
-)
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Slope (2025-12-01)</div>
+        <div class="kpi-val">42 bps</div>
+        <div class="kpi-note">10Y (3.46%) − 3Y (3.04%)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Slope (2026-11-30)</div>
+        <div class="kpi-val">44 bps</div>
+        <div class="kpi-note">10Y (3.80%) − 3Y (3.36%)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Curve Change</div>
+        <div class="kpi-val">+2 bps</div>
+        <div class="kpi-note">Yield curve steepened</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Latest 3Y / 10Y (2026-11-30)</div>
+        <div class="kpi-val">3.36% / 3.80%</div>
+        <div class="kpi-note">Up from 3.04% / 3.46%</div>
+      </div>
+    </section>
 
-st.title("Malaysian Government Securities (MGS)")
-st.subheader("Reading the Yield Curve")
-st.caption("Daily yield analysis: 1 December 2025 – 30 November 2026")
+    <section class="grid">
+      <div class="card">
+        <h2>1. MGS Yield Curve Comparison (3Y → 5Y → 7Y → 10Y)</h2>
+        <div id="curveChart" style="height: 360px;"></div>
+      </div>
 
-# Load dataset
-@st.cache_data
-def load_data():
-    df = pd.read_excel("benchmark_yields_daily_cleaned.xlsx")
+      <div class="card">
+        <h2>2. Reference Snapshot Table</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Tenor</th>
+              <th>1 December 2025</th>
+              <th>30 November 2026</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody id="snapBody"></tbody>
+        </table>
+      </div>
+    </section>
 
-    df.columns = df.columns.str.strip().str.lower()
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
-    df["tenure"] = df["tenure"].astype(str).str.lower().str.strip()
-    df["close"] = pd.to_numeric(df["close"], errors="coerce")
+    <div class="footer">
+      Note: Yields are expressed as % p.a. Embedded snapshot reflects the 1 Dec 2025 and 30 Nov 2026 endpoints from the MGS dataset; replace the <code>SNAPSHOT</code> array below if you want to plug in full daily series.
+    </div>
+  </div>
 
-    df = df.dropna(subset=["date", "tenure", "close"])
+  <script>
+    const TENORS = ["3Y", "5Y", "7Y", "10Y"];
+    const SNAPSHOT = {
+      "2025-12-01": { "3Y": 3.04, "5Y": 3.26, "7Y": 3.45, "10Y": 3.46 },
+      "2026-11-30": { "3Y": 3.36, "5Y": 3.58, "7Y": 3.75, "10Y": 3.80 }
+    };
 
-    df = df[
-        (df["instrument"].str.lower() == "mgs") &
-        (df["date"] >= "2025-12-01") &
-        (df["date"] <= "2026-11-30") &
-        (df["tenure"].isin(["3y", "5y", "7y", "10y"]))
-    ]
+    const yStart = TENORS.map(t => SNAPSHOT["2025-12-01"][t]);
+    const yEnd   = TENORS.map(t => SNAPSHOT["2026-11-30"][t]);
 
-    return df.sort_values("date")
+    Plotly.newPlot("curveChart", [
+      {
+        x: TENORS,
+        y: yStart,
+        mode: "lines+markers",
+        name: "2025-12-01",
+        line: { color: "#1d4ed8", width: 3 },
+        marker: { size: 8 }
+      },
+      {
+        x: TENORS,
+        y: yEnd,
+        mode: "lines+markers",
+        name: "2026-11-30",
+        line: { color: "#e11d48", width: 3 },
+        marker: { size: 8 }
+      }
+    ], {
+      xaxis: { title: "Bond Tenure", categoryorder: "array", categoryarray: TENORS },
+      yaxis: { title: "Yield (% p.a.)", rangemode: "normal" },
+      margin: { t: 20, r: 20, b: 50, l: 55 },
+      legend: { orientation: "h", y: 1.12 }
+    }, { responsive: true });
 
-df = load_data()
-
-# Pivot data
-pivot = df.pivot_table(
-    index="date",
-    columns="tenure",
-    values="close",
-    aggfunc="mean"
-).sort_index()
-
-required = ["3y", "5y", "7y", "10y"]
-pivot = pivot.reindex(columns=required)
-
-# Latest and earliest available observations
-first = pivot.dropna().iloc[0]
-last = pivot.dropna().iloc[-1]
-
-# KPI cards
-st.header("Yield Overview")
-
-c1, c2, c3 = st.columns(3)
-
-c1.metric(
-    "Latest 3Y Yield",
-    f"{last['3y']:.2f}%"
-)
-
-c2.metric(
-    "Latest 10Y Yield",
-    f"{last['10y']:.2f}%"
-)
-
-latest_slope = (last["10y"] - last["3y"]) * 100
-
-c3.metric(
-    "Latest 10Y–3Y Slope",
-    f"{latest_slope:.0f} bps"
-)
-
-# Yield Curve
-st.header("1. MGS Yield Curve")
-
-curve_data = pd.DataFrame({
-    "Tenure": ["3Y", "5Y", "7Y", "10Y"],
-    "1 December 2025": first[required].values,
-    "30 November 2026": last[required].values
-})
-
-curve_long = curve_data.melt(
-    id_vars="Tenure",
-    var_name="Date",
-    value_name="Yield (%)"
-)
-
-fig1 = px.line(
-    curve_long,
-    x="Tenure",
-    y="Yield (%)",
-    color="Date",
-    markers=True,
-    title="MGS Yield Curve Comparison"
-)
-
-st.plotly_chart(fig1, use_container_width=True)
-
-# Daily Time Series
-st.header("2. Daily Yield Time-Series")
-
-time_data = pivot.reset_index().melt(
-    id_vars="date",
-    value_vars=["3y", "10y"],
-    var_name="Tenure",
-    value_name="Yield (%)"
-)
-
-time_data["Tenure"] = time_data["Tenure"].str.upper()
-
-fig2 = px.line(
-    time_data,
-    x="date",
-    y="Yield (%)",
-    color="Tenure",
-    title="Daily 3Y and 10Y MGS Yields",
-    labels={"date": "Date"}
-)
-
-st.plotly_chart(fig2, use_container_width=True)
-
-# Yield Slope
-st.header("3. Yield Slope Analysis")
-
-slope_data = pivot[["3y", "10y"]].dropna().copy()
-slope_data["Slope (bps)"] = (
-    slope_data["10y"] - slope_data["3y"]
-) * 100
-
-fig3 = px.line(
-    slope_data.reset_index(),
-    x="date",
-    y="Slope (bps)",
-    title="Daily 10Y–3Y Yield Spread"
-)
-
-st.plotly_chart(fig3, use_container_width=True)
-
-# Data table
-st.header("4. Cleaned MGS Data")
-st.dataframe(df, use_container_width=True)
-
-st.caption("Source: Bank Negara Malaysia (BNM)")
+    const tbody = document.getElementById("snapBody");
+    TENORS.forEach(t => {
+      const a = SNAPSHOT["2025-12-01"][t];
+      const b = SNAPSHOT["2026-11-30"][t];
+      const diffBps = Math.round((b - a) * 100);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${t}</strong></td>
+        <td>${a.toFixed(2)}%</td>
+        <td>${b.toFixed(2)}%</td>
+        <td>${diffBps >= 0 ? "+" : ""}${diffBps} bps</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  </script>
+</body>
+</html>
